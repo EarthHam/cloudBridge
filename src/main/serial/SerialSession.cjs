@@ -1,3 +1,4 @@
+const {traffic} = require("../logging/traffic.cjs")
 const {SerialPort} = require("serialport")
 const {InterByteTimeoutParser} = require("@serialport/parser-inter-byte-timeout")
 const {MAX_FRAME_BYTES, MAX_PENDING_BYTES, MAX_PENDING_ITEMS} = require("../../shared/constants.cjs")
@@ -23,8 +24,8 @@ const openPort = (target, signal) => new Promise((resolve, reject) => {
 })
 
 class SerialSession {
-	constructor({target, peer, log, instanceId, signal}) {
-		Object.assign(this, {target, peer, log, instanceId, signal})
+	constructor({target, peer, log, instanceId, signal, raw = false, channel = "serial"}) {
+		Object.assign(this, {target, peer, log, instanceId, signal, raw, channel})
 		this.port = null
 		this.parser = null
 		this.closed = false
@@ -48,30 +49,35 @@ class SerialSession {
 		this.parser = this.port.pipe(new InterByteTimeoutParser({interval: 30, maxBufferSize: MAX_FRAME_BYTES}))
 		this.parser.on("data", data => {
 			if (this.closed) return
-			this.log.info(this.instanceId, "Serial RX", {bytes: data.length})
-			this.peer.send(data, this.port)
+			const context = {channel: this.channel, source: this.target.path, target: this.peer.kind, direction: "serial-to-peer"}
+			traffic(this.log, this.instanceId, context, data, "received")
+			this.peer.send(data, this.port, error => traffic(this.log, this.instanceId, context, data, error ? "failed" : "sent", error))
 		})
 		this.port.on("error", error => { if (!this.closed) this.peer.fail(new AppError("SERIAL_DEVICE_ERROR", error.message)) })
 		this.port.on("close", () => { if (!this.closed) this.peer.fail(new AppError("SERIAL_DEVICE_ERROR", "Serial port disconnected")) })
 		this.removeData = this.peer.onData(data => {
 			if (data.length > MAX_FRAME_BYTES) { this.peer.fail(new AppError("FRAME_TOO_LARGE", "Serial write is limited to 64 KiB")); return }
+			const context = {channel: this.channel, source: this.peer.kind, target: this.target.path, direction: "peer-to-serial"}
+			traffic(this.log, this.instanceId, context, data, "received")
 			this.enqueue(async () => {
-				if (this.closed) return
-				if (await applyControlCommand(this.port, data, this.target.connectionMode) || this.closed) return
+				if (this.closed) throw cancelled()
+				if (!this.raw && await applyControlCommand(this.port, data, this.target.connectionMode)) { traffic(this.log, this.instanceId, context, data, "control-applied"); return }
+				if (this.closed) throw cancelled()
 				await new Promise((resolve, reject) => this.port.write(data, error => error ? reject(error) : resolve()))
-				this.log.info(this.instanceId, "Serial TX", {bytes: data.length})
-			}, data.length)
+				traffic(this.log, this.instanceId, context, data, "sent")
+			}, data.length, error => traffic(this.log, this.instanceId, context, data, "failed", error))
 		})
 		return this
 	}
-	enqueue(operation, bytes = 0) {
-		if (this.closed) return
+	enqueue(operation, bytes = 0, onFailure = () => {}) {
+		if (this.closed) { onFailure(cancelled()); return }
 		if (this.pendingBytes + bytes > MAX_PENDING_BYTES || this.pendingItems >= MAX_PENDING_ITEMS) {
-			this.peer.fail(new AppError("QUEUE_OVERFLOW", "Serial write queue is full")); return
+			const error = new AppError("QUEUE_OVERFLOW", "Serial write queue is full")
+			onFailure(error); this.peer.fail(error); return
 		}
 		this.pendingBytes += bytes
 		this.pendingItems++
-		this.queue.push({operation, bytes})
+		this.queue.push({operation, bytes, onFailure})
 		this.startProcessing()
 	}
 	startProcessing() {
@@ -81,7 +87,7 @@ class SerialSession {
 	async process() {
 		while (!this.closed && this.queue.length) {
 			const item = this.queue.shift()
-			try { await item.operation() } catch (error) { this.peer.fail(error) }
+			try { await item.operation() } catch (error) { item.onFailure(error); this.peer.fail(error) }
 			finally { this.pendingBytes -= item.bytes; this.pendingItems-- }
 		}
 	}
@@ -92,7 +98,7 @@ class SerialSession {
 		this.signal?.removeEventListener("abort", this.onAbort)
 		this.removeData?.()
 		this.removeClose?.()
-		for (const item of this.queue) { this.pendingBytes -= item.bytes; this.pendingItems-- }
+		for (const item of this.queue) { item.onFailure(cancelled()); this.pendingBytes -= item.bytes; this.pendingItems-- }
 		this.queue = []
 		this.closePromise = (async () => {
 			await this.startPromise?.catch(() => null)

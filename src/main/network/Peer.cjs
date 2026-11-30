@@ -20,19 +20,23 @@ class Peer extends EventEmitter {
 	onClose(listener) { this.on("close", listener); return () => this.off("close", listener) }
 	pause() { this.transport.pause?.() }
 	resume() { if (!this.closed) this.transport.resume?.() }
-	send(data, source) {
-		if (this.closed) return false
+	send(data, source, onResult = () => {}) {
+		if (this.closed) { onResult(new AppError("SESSION_CANCELLED", "Client disconnected")); return false }
 		const length = Buffer.byteLength(data)
 		const buffered = this.kind === "websocket" ? Math.max(this.transport.bufferedAmount || 0, this.pendingBytes) : this.transport.writableLength || 0
 		if (buffered + length > MAX_PENDING_BYTES || this.pendingItems >= MAX_PENDING_ITEMS) {
-			this.fail(new AppError("QUEUE_OVERFLOW", "Client send queue is full")); return false
+			const error = new AppError("QUEUE_OVERFLOW", "Client send queue is full"); onResult(error); this.fail(error); return false
 		}
-		if (this.kind === "websocket" && this.transport.readyState !== 1 || this.transport.destroyed) return false
+		if (this.kind === "websocket" && this.transport.readyState !== 1 || this.transport.destroyed) { onResult(new AppError("SESSION_CANCELLED", "Client disconnected")); return false }
 		this.pendingBytes += length
 		this.pendingItems++
+		let completed = false
 		const done = error => {
+			if (completed) return
+			completed = true
 			this.pendingBytes -= length
 			this.pendingItems--
+			onResult(error)
 			if (error) this.fail(error)
 		}
 		try {

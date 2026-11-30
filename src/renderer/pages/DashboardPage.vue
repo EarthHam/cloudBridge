@@ -24,7 +24,7 @@ import InstanceCard from "../components/InstanceCard.vue"
 export default {
 	name: "DashboardPage",
 	components: {InstanceCard},
-	data() { return {kinds: ["cloudsat", "websocket-serial", "websocket-tcp", "tcp-serial", "tcp-tcp"], refreshTimer: null} },
+	data() { return {kinds: ["cloudsat", "websocket-serial", "websocket-tcp", "tcp-serial", "tcp-tcp", "serial-ble", "tcp-ble", "websocket-ble"], refreshTimer: null} },
 	computed: {store() { return useInstanceStore() }},
 	created() { this.store.load(); this.store.listen() },
 	mounted() { this.refreshTimer = window.setInterval(() => this.store.load(), 10_000) },

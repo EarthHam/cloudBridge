@@ -37,14 +37,15 @@ class PersistentTcpTarget extends EventEmitter {
 	}
 	pause() { this.socket?.pause() }
 	resume() { this.socket?.resume() }
-	write(data, source) {
+	write(data, source, onResult = () => {}) {
 		const socket = this.socket
-		if (!socket || socket.destroyed || socket.connecting) return
+		if (!socket || socket.destroyed || socket.connecting) { onResult(new AppError("TCP_UNAVAILABLE", "Remote TCP is disconnected")); return }
 		if (socket.writableLength + data.length > MAX_PENDING_BYTES) {
-			source?.fail(new AppError("QUEUE_OVERFLOW", "TCP target send queue is full"))
+			const error = new AppError("QUEUE_OVERFLOW", "TCP target send queue is full")
+			onResult(error); source?.fail(error)
 			return
 		}
-		if (!socket.write(data) && source && !this.pausedSource) {
+		if (!socket.write(data, onResult) && source && !this.pausedSource) {
 			this.pausedSource = source
 			source.pause()
 			socket.once("drain", () => { if (this.pausedSource === source) { this.pausedSource = null; source.resume() } })

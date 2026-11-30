@@ -1,11 +1,15 @@
 const fs = require("node:fs/promises")
 const path = require("node:path")
+const {randomUUID} = require("node:crypto")
 
 class LogService {
-	constructor({directory, maxEntries = 2000}) {
+	constructor({directory, maxEntries = 2000, maxBytes = 8 * 1024 * 1024}) {
 		this.directory = directory
 		this.filePath = path.join(directory, "bridge.log")
 		this.maxEntries = maxEntries
+		this.maxBytes = maxBytes
+		this.entrySizes = []
+		this.totalBytes = 0
 		this.entries = []
 		this.listeners = new Set()
 		this.writeQueue = Promise.resolve()
@@ -18,7 +22,10 @@ class LogService {
 			const content = await fs.readFile(this.filePath, "utf8")
 			this.entries = content.trim().split("\n").filter(Boolean).slice(-this.maxEntries).map(line => {
 				try { return JSON.parse(line) } catch { return null }
-			}).filter(Boolean)
+			}).filter(Boolean).map(entry => ({...entry, id: entry.id || randomUUID()}))
+			this.entrySizes = this.entries.map(entry => Buffer.byteLength(JSON.stringify(entry)) + 1)
+			this.totalBytes = this.entrySizes.reduce((sum, size) => sum + size, 0)
+			this.trim()
 		} catch (error) {
 			if (error.code !== "ENOENT") throw error
 		}
@@ -27,13 +34,21 @@ class LogService {
 	warn(instanceId, message, details) { return this.write("warn", instanceId, message, details) }
 	error(instanceId, message, details) { return this.write("error", instanceId, message, details) }
 	write(level, instanceId, message, details = null) {
-		const entry = {timestamp: new Date().toISOString(), level, instanceId: instanceId || null, message: String(message), ...(details ? {details: this.sanitize(details)} : {})}
+		const entry = {id: randomUUID(), timestamp: new Date().toISOString(), level, instanceId: instanceId || null, message: String(message), ...(details ? {details: this.sanitize(details)} : {})}
 		this.entries.push(entry)
-		if (this.entries.length > this.maxEntries) this.entries.splice(0, this.entries.length - this.maxEntries)
+		const size = Buffer.byteLength(JSON.stringify(entry)) + 1
+		this.entrySizes.push(size)
+		this.totalBytes += size
+		this.trim()
 		this.dirty = true
 		this.scheduleFlush()
 		this.listeners.forEach(listener => listener(entry))
 		return entry
+	}
+	trim() {
+		while (this.entries.length && (this.entries.length > this.maxEntries || this.totalBytes > this.maxBytes)) {
+			this.entries.shift(); this.totalBytes -= this.entrySizes.shift()
+		}
 	}
 	scheduleFlush() {
 		if (this.flushing) return

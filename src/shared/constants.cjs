@@ -3,7 +3,10 @@ const INSTANCE_KINDS = Object.freeze([
 	"websocket-serial",
 	"websocket-tcp",
 	"tcp-serial",
-	"tcp-tcp"
+	"tcp-tcp",
+	"serial-ble",
+	"tcp-ble",
+	"websocket-ble"
 ])
 
 const BIND_HOSTS = Object.freeze(["::", "0.0.0.0", "::1", "127.0.0.1"])

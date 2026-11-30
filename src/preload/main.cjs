@@ -33,6 +33,12 @@ contextBridge.exposeInMainWorld("bridgeAPI", Object.freeze({
 		stopAll: () => invoke("instances:stop-all"),
 		revealSecret: id => invoke("instances:reveal-secret", {id})
 	}),
+	bluetooth: Object.freeze({
+		scan: serviceUuid => invoke("bluetooth:scan", {serviceUuid}),
+		select: (requestId, deviceId) => invoke("bluetooth:select", {requestId, deviceId}),
+		cancel: requestId => invoke("bluetooth:cancel", {requestId}),
+		onDevices: callback => subscribe("bluetooth:devices", callback)
+	}),
 	devices: Object.freeze({
 		listAudio: () => invoke("devices:list-audio"),
 		listSerial: () => invoke("devices:list-serial"),

@@ -13,17 +13,29 @@ const serialTargetSchema = z.object({
 	}
 })
 
+const {normalizeBleServiceUuid, DEFAULT_BLE_SERVICE_UUID} = require("./bluetooth.cjs")
+const bluetoothTargetSchema = z.object({
+	deviceId: z.string().min(1).max(512),
+	selectionId: z.string().min(1).max(512),
+	deviceName: z.string().max(512).default(""),
+	serviceUuid: z.string().default(DEFAULT_BLE_SERVICE_UUID).transform((value, context) => {
+		try { return normalizeBleServiceUuid(value) } catch { context.addIssue({code: "custom", message: "Invalid BLE service UUID"}); return z.NEVER }
+	}),
+	writeChunkBytes: z.coerce.number().int().min(1).max(512).default(20)
+})
+
 const baseInstanceShape = {
 	id: z.string().uuid(),
 	name: z.string().trim().min(1).max(80),
 	autoStart: z.boolean().default(false),
-	bindHost: z.enum(BIND_HOSTS),
-	listenPort: z.coerce.number().int().min(1).max(65535),
+	bindHost: z.enum(BIND_HOSTS).default("0.0.0.0"),
+	listenPort: z.coerce.number().int().min(1).max(65535).nullable().default(null),
 	tlsProfileId: z.string().uuid().nullable().default(null)
 }
 
 const cloudSatInstanceSchema = z.object({
 	...baseInstanceShape,
+	listenPort: z.coerce.number().int().min(1).max(65535),
 	kind: z.literal("cloudsat"),
 	deviceId: z.string().trim().min(1).max(128),
 	secretRef: z.string().uuid(),
@@ -48,10 +60,13 @@ const advancedInstanceSchema = z.object({
 	kind: z.enum(INSTANCE_KINDS.filter(kind => kind !== "cloudsat")),
 	allowedOrigins: z.array(z.string().max(2048).refine(value => Boolean(canonicalOrigin(value)), "Expected an exact HTTP, HTTPS or app://cloudsat origin")).max(64).default([...DEFAULT_ALLOWED_ORIGINS]),
 	serial: serialTargetSchema.nullable().default(null),
+	bluetooth: bluetoothTargetSchema.nullable().default(null),
 	remoteHost: z.string().trim().max(253).default(""),
 	remotePort: z.coerce.number().int().min(1).max(65535).nullable().default(null)
 }).superRefine((value, context) => {
-	if (value.kind.endsWith("serial") && (!value.serial || !value.serial.enabled)) {
+	if (value.kind !== "serial-ble" && !value.listenPort) context.addIssue({code: "custom", path: ["listenPort"], message: "Listener port is required"})
+	if (value.kind.endsWith("-ble") && !value.bluetooth) context.addIssue({code: "custom", path: ["bluetooth"], message: "Bluetooth target is required"})
+	if ((value.kind.endsWith("serial") || value.kind === "serial-ble") && (!value.serial || !value.serial.enabled)) {
 		context.addIssue({code: "custom", path: ["serial"], message: "Serial target is required"})
 	}
 	if (value.kind.endsWith("tcp") && (!value.remoteHost || !value.remotePort)) {
@@ -85,6 +100,7 @@ const applicationConfigSchema = z.object({
 
 module.exports = {
 	serialTargetSchema,
+	bluetoothTargetSchema,
 	cloudSatInstanceSchema,
 	advancedInstanceSchema,
 	instanceSchema,

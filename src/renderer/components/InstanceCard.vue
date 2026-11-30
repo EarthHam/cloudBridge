@@ -7,9 +7,11 @@
 			</div>
 			<span v-bind:class="['status', `status-${instance.status}`]">{{ $t(`status.${instance.status}`) }}</span>
 		</div>
-		<div class="endpoints"><div v-for="endpoint in displayEndpoints" v-bind:key="endpoint" class="endpoint">{{ endpoint }}</div></div>
+		<div v-if="instance.kind === 'serial-ble'" class="endpoints"><div class="endpoint">{{ instance.serial.path }} ↔ {{ instance.bluetooth.deviceName || $t("bluetooth.unnamed") }}</div></div>
+		<div v-else class="endpoints"><div v-for="endpoint in displayEndpoints" v-bind:key="endpoint" class="endpoint">{{ endpoint }}</div></div>
 		<div v-if="qrData" class="connection-code"><img v-bind:src="qrData" alt="Connection QR code"><code>{{ connectionAddress }}</code></div>
-		<div v-if="instance.error" class="error-box">{{ instance.error.message }}</div>
+		<div v-if="instance.error" class="error-box">{{ errorMessage }}</div>
+		<p v-if="instance.bluetooth">{{ $t("bluetooth.connection") }}: {{ $t(instance.health?.bluetoothConnected ? "bluetooth.connected" : "bluetooth.disconnected") }}</p>
 		<div v-if="instance.health" class="metrics">
 			<span>{{ $t("dashboard.clients") }}: {{ instance.health.activeSessions ?? (instance.health.connected ? 1 : 0) }}</span>
 			<span v-if="instance.health.receivedBytes !== undefined">RX {{ instance.health.receivedBytes }} B</span>
@@ -21,8 +23,8 @@
 			<div v-if="instance.status === 'running' || instance.status === 'degraded'" class="button ghost" v-on:click="$emit('restart', instance.id)">{{ $t("actions.restart") }}</div>
 			<div class="button ghost" v-on:click="$emit('edit', instance.id)">{{ $t("actions.edit") }}</div>
 			<div class="button ghost" v-on:click="$emit('duplicate', instance.id)">{{ $t("actions.duplicate") }}</div>
-			<div class="button ghost" v-on:click="toggleQr">{{ $t("actions.qrCode") }}</div>
-			<div class="button ghost" v-on:click="copyAddress">{{ $t("actions.copy") }}</div>
+			<div v-if="instance.kind !== 'serial-ble'" class="button ghost" v-on:click="toggleQr">{{ $t("actions.qrCode") }}</div>
+			<div v-if="instance.kind !== 'serial-ble'" class="button ghost" v-on:click="copyAddress">{{ $t("actions.copy") }}</div>
 			<div class="button ghost danger-text" v-on:click="$emit('remove', instance.id)">{{ $t("actions.remove") }}</div>
 		</div>
 	</article>
@@ -37,9 +39,11 @@ export default {
 	emits: ["start", "stop", "restart", "edit", "duplicate", "remove"],
 	data() { return {qrData: ""} },
 	computed: {
+		errorMessage() { const key = "bluetooth.errors." + this.instance.error?.code; return this.$te(key) ? this.$t(key) : this.instance.error?.message },
 		kindLabel() { return this.$t(`kinds.${this.instance.kind}`) },
 		displayEndpoints() { return this.instance.endpoints?.length ? this.instance.endpoints : [`${this.instance.bindHost}:${this.instance.listenPort}`] },
 		connectionAddress() {
+			if (this.instance.kind === "serial-ble") return ""
 			const endpoint = this.displayEndpoints[0]
 			return this.instance.kind === "cloudsat" ? `${endpoint}/media` : endpoint
 		}

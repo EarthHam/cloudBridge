@@ -12,7 +12,8 @@ const DEFAULT_CONFIG = Object.freeze({
 })
 
 const normalizeTlsProfile = instance => {
-	if (instance.kind.startsWith("tcp-")) instance.tlsProfileId = null
+	if (instance.kind.startsWith("tcp-") || instance.kind === "serial-ble") instance.tlsProfileId = null
+	if (instance.kind === "serial-ble") instance.listenPort = null
 	return instance
 }
 

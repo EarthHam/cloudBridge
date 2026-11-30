@@ -109,6 +109,20 @@ test("completes onboarding and runs a TCP forwarding instance", async () => {
 		})
 		await wsCard.getByText("停止", {exact: true}).click()
 		await expect(wsCard.getByText("已停止", {exact: true})).toBeVisible()
+		for (const kind of ["Serial ↔ BLE", "TCP ↔ BLE", "WebSocket ↔ BLE"]) {
+			await page.getByText(kind, {exact: true}).first().click()
+			await expect(page.getByLabel("BLE 服务 UUID")).toHaveValue("0000fff0-0000-1000-8000-00805f9b34fb")
+			await expect(page.getByLabel("BLE 写入分片大小（字节）")).toHaveValue("20")
+			await expect(page.getByText("选择蓝牙设备", {exact: true})).toBeVisible()
+			await expect(page.getByLabel("监听端口")).toHaveCount(kind === "Serial ↔ BLE" ? 0 : 1)
+			await expect(page.getByLabel("TLS配置")).toHaveCount(kind === "WebSocket ↔ BLE" ? 1 : 0)
+			if (kind === "TCP ↔ BLE") {
+				await page.getByLabel("实例名称").fill("BLE requires a device")
+				await page.getByText("保存", {exact: true}).last().click()
+				await expect(page.locator(".error-box")).toHaveText("请选择蓝牙设备。")
+			}
+			await page.locator("header").getByText("取消", {exact: true}).click()
+		}
 		expect(pageErrors).toEqual([])
 	} finally {
 		await electronApp.close()

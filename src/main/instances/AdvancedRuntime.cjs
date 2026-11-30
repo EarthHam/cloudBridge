@@ -1,4 +1,5 @@
 const net = require("node:net")
+const {traffic} = require("../logging/traffic.cjs")
 const {Peer} = require("../network/Peer.cjs")
 const {PersistentTcpTarget} = require("../network/PersistentTcpTarget.cjs")
 const {ConnectionScope} = require("../network/ConnectionScope.cjs")
@@ -25,7 +26,9 @@ class AdvancedRuntime {
 			this.tcpTarget.on("data", data => {
 				if (this.scope.stopping) return
 				this.stats.sentBytes += data.length
-				this.activePeer?.send(data, this.tcpTarget)
+				const context = {channel: this.instance.kind, source: "tcp-target", target: this.activePeer?.kind || "client", direction: "target-to-client"}
+				traffic(this.log, this.instance.id, context, data, "received")
+				this.activePeer?.send(data, this.tcpTarget, error => traffic(this.log, this.instance.id, context, data, error ? "failed" : "sent", error))
 			})
 			this.tcpTarget.on("status", status => { this.stats.remoteStatus = status })
 			this.tcpTarget.start()
@@ -82,7 +85,9 @@ class AdvancedRuntime {
 		this.removePeerData = peer.onData(data => {
 			if (this.scope.stopping || peer.closed) return
 			this.stats.receivedBytes += data.length
-			this.tcpTarget.write(data, peer)
+			const context = {channel: this.instance.kind, source: peer.kind, target: "tcp-target", direction: "client-to-target"}
+			traffic(this.log, this.instance.id, context, data, "received")
+			this.tcpTarget.write(data, peer, error => traffic(this.log, this.instance.id, context, data, error ? "failed" : "sent", error))
 		})
 	}
 	async releasePeer(peer) {

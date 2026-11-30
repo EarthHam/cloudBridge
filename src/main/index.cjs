@@ -8,6 +8,8 @@ const {SecretStore} = require("./config/SecretStore.cjs")
 const {LogService} = require("./logging/LogService.cjs")
 const {ResourceRegistry} = require("./instances/ResourceRegistry.cjs")
 const {InstanceManager} = require("./instances/InstanceManager.cjs")
+const {BluetoothHost} = require("./bluetooth/BluetoothHost.cjs")
+const {pathToFileURL} = require("node:url")
 const {AudioHost} = require("./audio/AudioHost.cjs")
 const {serializeError} = require("./errors/AppError.cjs")
 const {validateTlsMaterial} = require("./security/tlsProfile.cjs")
@@ -22,6 +24,7 @@ let shutdownStarted = false
 let configStore
 let secretStore
 let log
+let bluetoothHost
 let audioHost
 let instanceManager
 
@@ -53,6 +56,7 @@ const createMainWindow = async () => {
 		}
 	})
 	mainWindow.once("ready-to-show", () => mainWindow.show())
+	mainWindow.on("closed", () => bluetoothHost?.cancel())
 	mainWindow.on("close", event => {
 		if (quitting || !configStore.getSettings().closeToTray) return
 		event.preventDefault()
@@ -91,6 +95,9 @@ const importCertificate = async () => {
 }
 
 const registerIpc = () => {
+	handle("bluetooth:scan", ({serviceUuid}, event) => { bluetoothHost.trusted(event); return bluetoothHost.choose(serviceUuid) })
+	handle("bluetooth:select", ({requestId, deviceId}, event) => { bluetoothHost.trusted(event); return bluetoothHost.select(requestId, deviceId) })
+	handle("bluetooth:cancel", ({requestId}, event) => { bluetoothHost.trusted(event); return bluetoothHost.cancel(requestId) })
 	handle("instances:list", () => instanceManager.list())
 	handle("instances:get", ({id}) => instanceManager.get(id))
 	handle("instances:defaults", ({kind}) => instanceManager.defaults(kind))
@@ -138,7 +145,8 @@ const initialize = async () => {
 	log = new LogService({directory: path.join(userData, "logs")})
 	await Promise.all([configStore.load(), secretStore.load(), log.load()])
 	audioHost = new AudioHost({appRoot, log})
-	instanceManager = new InstanceManager({configStore, secretStore, resourceRegistry: new ResourceRegistry(), audioHost, log, onStatus: value => sendToMain("instances:status", value)})
+	bluetoothHost = new BluetoothHost({appRoot, log, onDevices: value => sendToMain("bluetooth:devices", value), getMainWindow: () => mainWindow, getLocale: () => configStore.getSettings().locale})
+	instanceManager = new InstanceManager({configStore, secretStore, resourceRegistry: new ResourceRegistry(), audioHost, bluetoothHost, log, onStatus: value => sendToMain("instances:status", value)})
 	log.onEntry(entry => sendToMain("logs:entry", entry))
 	registerIpc()
 	await createMainWindow()
@@ -152,7 +160,12 @@ else {
 	app.on("second-instance", () => { if (mainWindow) { mainWindow.show(); mainWindow.focus() } })
 	app.whenReady().then(async () => {
 		session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
-			callback(permission === "media" && webContents === audioHost?.window?.webContents)
+			const bluetooth = ["bluetooth", "bluetooth-scanning"].includes(permission) && webContents === bluetoothHost?.window?.webContents && webContents.getURL() === pathToFileURL(path.join(appRoot, "src/bluetooth-renderer/index.html")).href
+			callback(bluetooth || permission === "media" && webContents === audioHost?.window?.webContents)
+		})
+		session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+			if (["bluetooth", "bluetooth-scanning"].includes(permission)) return Boolean(webContents && webContents === bluetoothHost?.window?.webContents && webContents.getURL() === pathToFileURL(path.join(appRoot, "src/bluetooth-renderer/index.html")).href)
+			return permission === "media" && webContents === audioHost?.window?.webContents
 		})
 		await initialize()
 	}).catch(error => { dialog.showErrorBox("cloudBridge", error.message); app.quit() })
@@ -166,6 +179,7 @@ else {
 		instanceManager = null
 		manager.stopAll()
 			.catch(error => log?.error(null, "Unable to stop every instance during shutdown", {message: error.message}))
+			.finally(() => bluetoothHost?.close())
 			.finally(() => audioHost?.close())
 			.finally(() => app.exit(0))
 	})

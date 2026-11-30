@@ -7,9 +7,9 @@
 				<h2>{{ $t("editor.general") }}</h2>
 				<p v-if="form.kind === 'cloudsat'" class="warning">{{ $t("editor.cloudLanOnly") }}</p>
 				<label><span>{{ $t("fields.name") }}</span><input v-model.trim="form.name" required maxlength="80"></label>
-				<div class="field-row"><label><span>{{ $t("fields.bindHost") }}</span><select v-model="form.bindHost" required><option v-for="option in bindHostOptions" v-bind:key="option.value" v-bind:value="option.value">{{ $t(option.label) }}</option></select></label><label><span>{{ $t("fields.listenPort") }}</span><input v-model.number="form.listenPort" type="number" min="1" max="65535" required></label></div>
+				<div v-if="hasListener" class="field-row"><label><span>{{ $t("fields.bindHost") }}</span><select v-model="form.bindHost" required><option v-for="option in bindHostOptions" v-bind:key="option.value" v-bind:value="option.value">{{ $t(option.label) }}</option></select></label><label><span>{{ $t("fields.listenPort") }}</span><input v-model.number="form.listenPort" type="number" min="1" max="65535" required></label></div>
 				<label v-if="supportsTls"><span>{{ $t("fields.tls") }}</span><select v-model="form.tlsProfileId"><option v-bind:value="null">{{ $t("fields.noTls") }}</option><option v-for="profile in certificates" v-bind:key="profile.id" v-bind:value="profile.id">{{ profile.name }}</option></select></label>
-				<p v-else class="warning">{{ $t("editor.plainTcp") }}</p>
+				<p v-else-if="hasListener" class="warning">{{ $t("editor.plainTcp") }}</p>
 				<label class="check"><input v-model="form.autoStart" type="checkbox"><span>{{ $t("fields.autoStart") }}</span></label>
 			</div>
 
@@ -37,9 +37,10 @@
 
 			<div v-else class="card form-card">
 				<h2>{{ $t("editor.forwarding") }}</h2>
-				<p class="warning">{{ $t("editor.lanOnly") }}</p>
+				<p v-if="hasListener" class="warning">{{ $t("editor.lanOnly") }}</p>
 				<label v-if="form.kind.startsWith('websocket-')"><span>{{ $t("fields.allowedOrigins") }}</span><textarea v-model="allowedOriginsText" rows="4" /><span>{{ $t("editor.originsHelp") }}</span></label>
-				<serial-fields v-if="form.kind.endsWith('serial')" v-model="form.serial" v-bind:ports="serialPorts" />
+				<serial-fields v-if="form.kind.endsWith('serial') || form.kind === 'serial-ble'" v-model="form.serial" v-bind:ports="serialPorts" />
+				<bluetooth-fields v-if="form.kind.endsWith('-ble')" v-model="form.bluetooth" />
 				<template v-if="form.kind.endsWith('tcp')"><label><span>{{ $t("fields.remoteHost") }}</span><input v-model.trim="form.remoteHost" required></label><label><span>{{ $t("fields.remotePort") }}</span><input v-model.number="form.remotePort" type="number" min="1" max="65535" required></label></template>
 			</div>
 
@@ -49,12 +50,13 @@
 </template>
 
 <script>
+import BluetoothFields from "../components/BluetoothFields.vue"
 import SerialFields from "../components/SerialFields.vue"
 import {toPlainData} from "../lib/serialization.js"
 
 export default {
 	name: "InstanceEditorPage",
-	components: {SerialFields},
+	components: {SerialFields, BluetoothFields},
 	data() {
 		return {
 			form: null,
@@ -73,7 +75,8 @@ export default {
 		}
 	},
 	computed: {
-		supportsTls() { return this.form && !this.form.kind.startsWith("tcp-") },
+		hasListener() { return this.form && this.form.kind !== "serial-ble" },
+		supportsTls() { return this.form && (this.form.kind === "cloudsat" || this.form.kind.startsWith("websocket-")) },
 		allowedOriginsText: {
 			get() { return (this.form.allowedOrigins || []).join("\n") },
 			set(value) { this.form.allowedOrigins = value.split("\n").map(item => item.trim()).filter(Boolean) }
@@ -100,6 +103,7 @@ export default {
 			if (!this.$refs.editorForm.reportValidity()) return
 			if (this.form.kind === "cloudsat" && !this.form.authenticationRequired && !["127.0.0.1", "::1", "localhost"].includes(this.form.bindHost) && !window.confirm(this.$t("editor.insecureConfirm"))) return
 			if (this.editing && ["running", "degraded"].includes(this.form.status) && !window.confirm(this.$t("editor.restartConfirm"))) return
+			if (this.form.kind.endsWith("-ble") && !this.form.bluetooth?.deviceId) { this.error = this.$t("bluetooth.selectRequired"); return }
 			this.saving = true; this.error = ""
 			try {
 				const form = toPlainData(this.form)

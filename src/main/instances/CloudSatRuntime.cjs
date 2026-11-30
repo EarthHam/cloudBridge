@@ -147,7 +147,7 @@ class CloudSatRuntime {
 		this.assertActive(webSocket)
 		if (this.clients.has(name)) throw new AppError("DEVICE_BUSY", `${name} serial bridge is already connected`)
 		const peer = new Peer(webSocket, "websocket")
-		const session = new SerialSession({target, peer, log: this.log, instanceId: this.instance.id, signal: this.connectionSignal(webSocket)})
+		const session = new SerialSession({target, peer, log: this.log, instanceId: this.instance.id, signal: this.connectionSignal(webSocket), channel: name})
 		this.clients.set(name, webSocket)
 		this.sessions.add(session)
 		peer.on("error", error => this.log.warn(this.instance.id, `${name} bridge error`, {message: error.message}))

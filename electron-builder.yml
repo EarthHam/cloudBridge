@@ -9,6 +9,7 @@ files:
   - src/main/**/*
   - src/preload/**/*
   - src/audio-renderer/**/*
+  - src/bluetooth-renderer/**/*
   - src/shared/**/*
   - package.json
   - LICENSE
@@ -34,6 +35,7 @@ mac:
       arch:
         - universal
   extendInfo:
+    NSBluetoothAlwaysUsageDescription: cloudBridge uses Bluetooth to forward serial, TCP and WebSocket data to BLE devices.
     NSMicrophoneUsageDescription: cloudBridge uses the selected audio input for radio audio forwarding.
 mas:
   sign:
@@ -54,6 +56,5 @@ msix:
     - en-US
     - zh-Hans
   minVersion: 10.0.19045.0
-  capabilities:
-    - runFullTrust
+  customManifestPath: appxmanifest.xml
   createMsixupload: true
