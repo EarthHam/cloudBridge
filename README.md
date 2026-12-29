@@ -1,5 +1,7 @@
 # cloudBridge
 
+简体中文 | [English](README.en.md)
+
 cloudBridge（云端桥接器）是一个独立的 Electron 桌面应用，用于同时运行多个 Cloud Sat 电台实例和通用网络/串口转发任务。前端使用 Vue 3 Options API 与 JavaScript，主进程使用 CommonJS JavaScript。
 
 ## 功能
